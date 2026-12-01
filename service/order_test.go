@@ -143,6 +143,45 @@ func TestInvalidScore(t *testing.T) {
 	if err := svc.Evaluate(orderNo, 6, ""); !errors.Is(err, ErrInvalidScore) {
 		t.Errorf("评分 6 应返回 ErrInvalidScore, 实际 %v", err)
 	}
+	if err := svc.Evaluate(orderNo, 0, ""); !errors.Is(err, ErrInvalidScore) {
+		t.Errorf("评分 0 应返回 ErrInvalidScore, 实际 %v", err)
+	}
+}
+
+// TestSubmitMissingField 测试必填字段缺失被拒绝。
+func TestSubmitMissingField(t *testing.T) {
+	svc, _ := newTestService()
+	_, err := svc.SubmitOrder(&model.RepairOrder{ReporterID: 1001, FaultType: "宿舍网口故障"})
+	if !errors.Is(err, ErrMissingField) {
+		t.Errorf("必填字段缺失应返回 ErrMissingField, 实际 %v", err)
+	}
+}
+
+// TestAssignAndAcceptGuards 测试派单与接单的参数与权限校验。
+func TestAssignAndAcceptGuards(t *testing.T) {
+	svc, _ := newTestService()
+	orderNo := submitOK(t, svc)
+	svc.ReviewOrder(orderNo, true, "")
+
+	if err := svc.AssignOrder(orderNo, 0); !errors.Is(err, ErrMissingField) {
+		t.Errorf("未指定维修人应返回 ErrMissingField, 实际 %v", err)
+	}
+	svc.AssignOrder(orderNo, 2001)
+	if err := svc.AcceptOrder(orderNo, 9999); !errors.Is(err, ErrInvalidStatus) {
+		t.Errorf("非被指派人接单应返回 ErrInvalidStatus, 实际 %v", err)
+	}
+}
+
+// TestGetOrderNotFound 测试操作不存在的工单返回 ErrOrderNotFound。
+func TestGetOrderNotFound(t *testing.T) {
+	svc, _ := newTestService()
+	const no = "NF209901010001"
+	if _, err := svc.GetOrder(no); !errors.Is(err, ErrOrderNotFound) {
+		t.Errorf("查询不存在工单应返回 ErrOrderNotFound, 实际 %v", err)
+	}
+	if err := svc.ReviewOrder(no, true, ""); !errors.Is(err, ErrOrderNotFound) {
+		t.Errorf("审核不存在工单应返回 ErrOrderNotFound, 实际 %v", err)
+	}
 }
 
 // TestCancelOrder 测试报修单取消：仅待审核状态可由本人取消，取消后可重新报修。
@@ -205,4 +244,16 @@ func TestInvalidStatusFlow(t *testing.T) {
 	if err := svc.AssignOrder(orderNo, 2001); !errors.Is(err, ErrInvalidStatus) {
 		t.Errorf("待审核状态直接派单应返回 ErrInvalidStatus, 实际 %v", err)
 	}
+	if err := svc.ConfirmOrder(orderNo, true, ""); !errors.Is(err, ErrInvalidStatus) {
+		t.Errorf("待审核状态直接确认应返回 ErrInvalidStatus, 实际 %v", err)
+	}
+
+	// 接单状态下直接提交完成申请应被拒绝
+	svc.ReviewOrder(orderNo, true, "")
+	svc.AssignOrder(orderNo, 2001)
+	svc.AcceptOrder(orderNo, 2001)
+	if err := svc.FinishOrder(orderNo, &model.RepairRecord{}); !errors.Is(err, ErrMissingField) {
+		t.Errorf("维修记录字段缺失应返回 ErrMissingField, 实际 %v", err)
+	}
+	svc.CancelOrder(orderNo, 2001) // 已受理状态不可取消, 仅作状态干扰
 }
