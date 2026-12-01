@@ -240,6 +240,21 @@ func (s *OrderService) ListOrders() []*model.RepairOrder {
 	return list
 }
 
+// ListOrdersByStatus 按状态筛选报修单快照，对应需求 NFRPT05。
+func (s *OrderService) ListOrdersByStatus(st model.OrderStatus) []*model.RepairOrder {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]*model.RepairOrder, 0, len(s.orders))
+	for _, o := range s.orders {
+		if o.Status != st {
+			continue
+		}
+		cp := *o
+		list = append(list, &cp)
+	}
+	return list
+}
+
 // isClosed 判断工单是否处于终态（已关闭/已驳回/已取消）。
 func isClosed(st model.OrderStatus) bool {
 	switch st {
