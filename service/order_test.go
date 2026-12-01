@@ -28,6 +28,21 @@ func submitOK(t *testing.T, svc *OrderService) string {
 	return orderNo
 }
 
+// submitOKAt 以指定报修人在指定位置提交报修单，失败则终止测试。
+func submitOKAt(t *testing.T, svc *OrderService, reporterID uint, location string) string {
+	t.Helper()
+	orderNo, err := svc.SubmitOrder(&model.RepairOrder{
+		ReporterID:  reporterID,
+		FaultType:   "无线AP故障",
+		Location:    location,
+		Description: "设备离线",
+	})
+	if err != nil {
+		t.Fatalf("提交报修单失败: %v", err)
+	}
+	return orderNo
+}
+
 // TestClosedLoop 测试报修→审核→派单→接单→完成→确认→评价的完整闭环。
 func TestClosedLoop(t *testing.T) {
 	svc, msg := newTestService()
@@ -158,6 +173,28 @@ func TestCancelOrder(t *testing.T) {
 	svc.ReviewOrder(no2, true, "")
 	if err := svc.CancelOrder(no2, 1001); !errors.Is(err, ErrInvalidStatus) {
 		t.Errorf("已受理工单取消应返回 ErrInvalidStatus, 实际 %v", err)
+	}
+}
+
+// TestListOrdersByStatus 测试按状态筛选工单列表，对应需求 NFRPT05。
+func TestListOrdersByStatus(t *testing.T) {
+	svc, _ := newTestService()
+	no1 := submitOK(t, svc)                   // 待审核
+	no2 := submitOKAt(t, svc, 1002, "图书馆-3F") // 待审核
+	svc.ReviewOrder(no1, true, "")            // no1 -> 待派单
+	svc.CancelOrder(no2, 1002)                // no2 -> 已取消
+
+	got := svc.ListOrdersByStatus(model.StatusPending)
+	if len(got) != 0 {
+		t.Errorf("待审核筛选结果数 = %d, 期望 0", len(got))
+	}
+	got = svc.ListOrdersByStatus(model.StatusReviewed)
+	if len(got) != 1 || got[0].OrderNo != no1 {
+		t.Errorf("待派单筛选结果 = %+v, 期望仅含 %s", got, no1)
+	}
+	got = svc.ListOrdersByStatus(model.StatusCanceled)
+	if len(got) != 1 || got[0].OrderNo != no2 {
+		t.Errorf("已取消筛选结果 = %+v, 期望仅含 %s", got, no2)
 	}
 }
 
