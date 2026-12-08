@@ -194,6 +194,7 @@ func (s *OrderService) CancelOrder(orderNo string, reporterID uint) error {
 		return ErrInvalidStatus
 	}
 	s.updateStatus(o, model.StatusCanceled)
+	s.notifier.Notify(o.ReporterID, o.OrderNo, "您已取消报修单 "+o.OrderNo)
 	return nil
 }
 
